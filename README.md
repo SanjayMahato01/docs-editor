@@ -45,3 +45,9 @@ The visual identity is one sheet of paper on a blueprint desk: risograph-blue in
 ```bash
 npm install
 npm run dev
+
+# test
+npm run test
+
+# build
+npm run build
