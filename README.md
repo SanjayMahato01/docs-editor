@@ -43,7 +43,7 @@ The visual identity is one sheet of paper on a blueprint desk: risograph-blue in
 ## Quick start (npm)
 
 ```bash
-npm install
+npm install or npm install --force 
 npm run dev
 
 # test
