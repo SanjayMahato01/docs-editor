@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { seedDemoData } from './seed'
 
@@ -45,18 +46,48 @@ CREATE INDEX IF NOT EXISTS idx_shares_user ON document_shares (user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
 `
 
+function isServerless(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.NETLIFY ||
+      process.env.CF_PAGES,
+  )
+}
+
 export function resolveDatabasePath(): string {
-  if (process.env.QUIRE_DB_PATH) return process.env.QUIRE_DB_PATH
-  // Serverless hosts (Vercel) have a read-only project directory; /tmp keeps the demo bootable.
-  if (process.env.VERCEL) return '/tmp/quire.db'
+  // 1. Explicit override wins. Relative paths go to tmpdir (never cwd on serverless).
+  const explicit = process.env.QUIRE_DB_PATH
+  if (explicit) {
+    return path.isAbsolute(explicit) ? explicit : path.join(os.tmpdir(), explicit)
+  }
+
+  // 2. Serverless hosts: only /tmp is writable.
+  if (isServerless()) return path.join(os.tmpdir(), 'quire.db')
+
+  // 3. Local dev: project ./.data
   return path.join(process.cwd(), '.data', 'quire.db')
 }
 
-export function openDatabase(filename: string): DB {
-  if (filename !== ':memory:') {
-    fs.mkdirSync(path.dirname(filename), { recursive: true })
+function resolveWritablePath(filename: string): string {
+  if (filename === ':memory:') return filename
+  const dir = path.dirname(filename)
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.accessSync(dir, fs.constants.W_OK)
+    return filename
+  } catch {
+    // Never crash a serverless function on a read-only FS — degrade to tmpdir.
+    const fallback = path.join(os.tmpdir(), 'quire.db')
+    fs.mkdirSync(path.dirname(fallback), { recursive: true })
+    console.warn(`[db] ${dir} is not writable; falling back to ${fallback}`)
+    return fallback
   }
-  const db = new Database(filename)
+}
+
+export function openDatabase(filename: string): DB {
+  const target = resolveWritablePath(filename)
+  const db = new Database(target)
   db.pragma('journal_mode = WAL')
   db.exec(SCHEMA)
   return db
